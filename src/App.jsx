@@ -1,70 +1,290 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Bell, Search, Plus, Menu, ChevronDown, ArrowUpRight, CheckCircle2, CircleDashed, ListTodo, Users, Sparkles, Filter, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Bell,
+  CheckCircle2,
+  ChevronDown,
+  Menu,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react'
 import Sidebar from './components/Sidebar'
-import SystemBanner from './components/SystemBanner'
-import TaskCard from './components/TaskCard'
 import TaskForm from './components/TaskForm'
 import { initialTasks } from './data/initialTasks'
+import AnalyticsPage from './pages/AnalyticsPage'
+import SettingsPage from './pages/SettingsPage'
+import TasksPage from './pages/TasksPage'
+import { DEFAULT_SETTINGS, settingsSchema } from './validation/settingsSchema'
+
+const TASKS_STORAGE_KEY = 'pulseworks-tasks'
+const SETTINGS_STORAGE_KEY = 'pulseworks-settings'
+const VALID_PAGES = ['tasks', 'analytics', 'settings']
+
+const PAGE_LABELS = {
+  tasks: 'Tasks',
+  analytics: 'Analytics',
+  settings: 'Settings',
+}
+
+const getInitialPage = () => {
+  const hash = window.location.hash.replace('#', '').toLowerCase()
+  return VALID_PAGES.includes(hash) ? hash : 'tasks'
+}
 
 const loadTasks = () => {
-  try { const saved = localStorage.getItem('pulseworks-tasks'); return saved ? JSON.parse(saved) : initialTasks }
-  catch { return initialTasks }
+  try {
+    const saved = localStorage.getItem(TASKS_STORAGE_KEY)
+    if (!saved) return initialTasks
+    const parsed = JSON.parse(saved)
+    return Array.isArray(parsed) ? parsed : initialTasks
+  } catch {
+    return initialTasks
+  }
 }
+
+const loadSettings = () => {
+  try {
+    const saved = localStorage.getItem(SETTINGS_STORAGE_KEY)
+    if (!saved) return DEFAULT_SETTINGS
+    const parsed = JSON.parse(saved)
+    const validated = settingsSchema.safeParse({ ...DEFAULT_SETTINGS, ...parsed })
+    return validated.success ? validated.data : DEFAULT_SETTINGS
+  } catch {
+    return DEFAULT_SETTINGS
+  }
+}
+
+const getInitials = name => {
+  const parts = (name || 'TS').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'TS'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
 export default function App() {
+  const [activePage, setActivePage] = useState(getInitialPage)
   const [tasks, setTasks] = useState(loadTasks)
+  const [settings, setSettings] = useState(loadSettings)
   const [showForm, setShowForm] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [filter, setFilter] = useState('All tasks')
   const [search, setSearch] = useState('')
   const [toast, setToast] = useState('')
-  useEffect(() => { localStorage.setItem('pulseworks-tasks', JSON.stringify(tasks)) }, [tasks])
-  useEffect(() => {
-    const handler = e => { setFilter(e.detail === 'My tasks' ? 'All tasks' : 'All tasks'); setToast(`${e.detail} view is part of the workspace starter.`); setTimeout(() => setToast(''), 2600) }
-    window.addEventListener('pulse-nav', handler)
-    return () => window.removeEventListener('pulse-nav', handler)
+
+  const searchInputRef = useRef(null)
+  const toastTimerRef = useRef(null)
+
+  const showToast = useCallback(message => {
+    setToast(message)
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = setTimeout(() => setToast(''), 2800)
   }, [])
-  const counts = useMemo(() => ({ total: tasks.length, progress: tasks.filter(t => t.status === 'In progress').length, done: tasks.filter(t => t.status === 'Done').length }), [tasks])
-  const visibleTasks = tasks.filter(task => {
-    const matchesSearch = `${task.title} ${task.description} ${task.assignee}`.toLowerCase().includes(search.toLowerCase())
-    const matchesFilter = filter === 'All tasks' || task.status === filter
-    return matchesSearch && matchesFilter
-  })
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
+    localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks))
+  }, [tasks])
+
+  useEffect(() => {
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+    document.documentElement.dataset.theme = settings.theme
+  }, [settings])
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      const hash = window.location.hash.replace('#', '').toLowerCase()
+      if (VALID_PAGES.includes(hash)) {
+        setActivePage(hash)
+      }
+    }
+    window.addEventListener('hashchange', handleHashChange)
+    return () => window.removeEventListener('hashchange', handleHashChange)
+  }, [])
+
+  useEffect(() => {
+    const handleKeyDown = event => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchInputRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
+  const navigate = useCallback(page => {
+    if (!VALID_PAGES.includes(page)) return
+    setActivePage(page)
+    if (window.location.hash !== `#${page}`) {
+      window.location.hash = page
+    }
+  }, [])
+
   const createTask = data => {
-    const initials = data.assignee.split('@')[0].split(/[._-]/).map(s => s[0]).join('').slice(0,2).toUpperCase()
-    setTasks(current => [{ ...data, id: Date.now(), initials, color: 'violet' }, ...current])
-    setShowForm(false); setToast('Task created successfully'); setTimeout(() => setToast(''), 2600)
+    const initials = data.assignee
+      .split('@')[0]
+      .split(/[._-]/)
+      .filter(Boolean)
+      .map(s => s[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase()
+    setTasks(current => [{ ...data, id: Date.now(), initials: initials || 'PW', color: 'violet' }, ...current])
+    setShowForm(false)
+    showToast('Task created successfully')
   }
-  const toggleTask = id => setTasks(current => current.map(t => t.id === id ? { ...t, status: t.status === 'Done' ? 'To do' : 'Done' } : t))
-  const deleteTask = id => { setTasks(current => current.filter(t => t.id !== id)); setToast('Task removed'); setTimeout(() => setToast(''), 2600) }
+
+  const toggleTask = id => {
+    setTasks(current =>
+      current.map(t => (t.id === id ? { ...t, status: t.status === 'Done' ? 'To do' : 'Done' } : t))
+    )
+  }
+
+  const deleteTask = id => {
+    setTasks(current => current.filter(t => t.id !== id))
+    showToast('Task removed')
+  }
+
+  const saveSettings = nextSettings => {
+    setSettings(nextSettings)
+    showToast('Settings saved successfully')
+  }
+
+  const profileInitials = useMemo(() => getInitials(settings.displayName), [settings.displayName])
+
+  const handleTopSearchChange = value => {
+    setSearch(value)
+    if (activePage !== 'tasks' && value.trim().length > 0) {
+      navigate('tasks')
+    }
+  }
+
   return (
-    <div className="app-shell">
-      <Sidebar open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-      {sidebarOpen && <button className="mobile-scrim" onClick={() => setSidebarOpen(false)} aria-label="Close menu" />}
+    <div className={`app-shell ${settings.theme === 'dark' ? 'theme-dark' : ''}`}>
+      <Sidebar
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        activePage={activePage}
+        onNavigate={navigate}
+        taskCount={tasks.length}
+        onShowHelp={() => showToast('PulseWorks AI Workspace · Tasks, Analytics & Settings')}
+      />
+      {sidebarOpen && (
+        <button
+          type="button"
+          className="mobile-scrim"
+          onClick={() => setSidebarOpen(false)}
+          aria-label="Close menu"
+        />
+      )}
       <main className="main-area">
         <header className="topbar">
-          <div className="topbar-left"><button className="icon-button mobile-menu" onClick={() => setSidebarOpen(true)} aria-label="Open menu"><Menu size={20} /></button><span className="breadcrumb-muted">Workspace</span><span className="breadcrumb-slash">/</span><strong>Overview</strong></div>
-          <div className="topbar-right"><div className="top-search"><Search size={16} /><input placeholder="Search anything..." value={search} onChange={e => setSearch(e.target.value)} /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><i /></button><div className="top-divider" /><button className="profile-button"><span className="avatar avatar-profile">TS</span><span className="profile-copy"><strong>Tarunika S</strong><small>Workspace admin</small></span><ChevronDown size={15} /></button></div>
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="icon-button mobile-menu"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open menu"
+            >
+              <Menu size={20} />
+            </button>
+            <span className="breadcrumb-muted">Workspace</span>
+            <span className="breadcrumb-slash">/</span>
+            <strong>{PAGE_LABELS[activePage]}</strong>
+          </div>
+          <div className="topbar-right">
+            <div className="top-search">
+              <Search size={16} />
+              <input
+                ref={searchInputRef}
+                placeholder="Search tasks..."
+                value={search}
+                onChange={e => handleTopSearchChange(e.target.value)}
+                aria-label="Search workspace tasks"
+              />
+              <kbd>⌘ K</kbd>
+            </div>
+            <button
+              type="button"
+              className="icon-button notification-button"
+              aria-label="Notification preferences"
+              onClick={() =>
+                showToast(
+                  settings.emailNotifications
+                    ? 'Email notification preference is enabled'
+                    : 'Email notification preference is disabled'
+                )
+              }
+            >
+              <Bell size={18} />
+              {settings.emailNotifications && <i />}
+            </button>
+            <div className="top-divider" />
+            <button
+              type="button"
+              className="profile-button"
+              onClick={() => navigate('settings')}
+              title="Open profile settings"
+            >
+              <span className="avatar avatar-profile">{profileInitials}</span>
+              <span className="profile-copy">
+                <strong>{settings.displayName}</strong>
+                <small>{settings.email}</small>
+              </span>
+              <ChevronDown size={15} />
+            </button>
+          </div>
         </header>
-        <div className="page-content">
-          <div className="welcome-row"><div><div className="page-eyebrow">FRIDAY, NOVEMBER 27, 2026</div><h1>Good morning, Tarunika <span>✦</span></h1><p>Here's what's happening across your workspace today.</p></div><button className="button-primary create-top" onClick={() => setShowForm(true)}><Plus size={17} /> Create task</button></div>
-          <SystemBanner />
-          <section className="stats-grid">
-            <div className="stat-card"><div className="stat-top"><span>Total tasks</span><span className="stat-icon purple-bg"><ListTodo size={17} /></span></div><div className="stat-number">{counts.total}<span className="stat-change">+2 this week</span></div><div className="stat-foot">Across your workspace <ArrowUpRight size={13} /></div></div>
-            <div className="stat-card"><div className="stat-top"><span>In progress</span><span className="stat-icon blue-bg"><CircleDashed size={17} /></span></div><div className="stat-number">{counts.progress}<span className="stat-caption">active right now</span></div><div className="stat-foot">Keep the momentum going</div></div>
-            <div className="stat-card"><div className="stat-top"><span>Completed</span><span className="stat-icon green-bg"><CheckCircle2 size={17} /></span></div><div className="stat-number">{counts.done}<span className="stat-change">Great work!</span></div><div className="stat-foot">Tasks checked off <ArrowUpRight size={13} /></div></div>
-            <div className="stat-card"><div className="stat-top"><span>Team members</span><span className="stat-icon orange-bg"><Users size={17} /></span></div><div className="stat-number">08<span className="stat-caption">working together</span></div><div className="avatar-stack"><span className="avatar avatar-violet">AC</span><span className="avatar avatar-orange">MK</span><span className="avatar avatar-blue">SJ</span><span className="avatar avatar-green">+5</span></div></div>
-          </section>
-          <section className="tasks-section">
-            <div className="section-heading"><div><div className="section-kicker">STAY ON TRACK</div><h2>Tasks overview</h2><p>Keep an eye on the work that matters.</p></div><button className="button-secondary filter-button" onClick={() => setFilter(filter === 'All tasks' ? 'To do' : 'All tasks')}><Filter size={15} /> {filter === 'All tasks' ? 'Filter' : filter} <ChevronDown size={14} /></button></div>
-            <div className="task-toolbar"><div className="task-tabs">{['All tasks', 'To do', 'In progress', 'Done'].map(tab => <button key={tab} className={filter === tab ? 'selected' : ''} onClick={() => setFilter(tab)}>{tab}<span>{tab === 'All tasks' ? tasks.length : tasks.filter(t => t.status === tab).length}</span></button>)}</div><button className="text-action" onClick={() => setShowForm(true)}> <Plus size={15} /> Add task</button></div>
-            <div className="task-list">{visibleTasks.length ? visibleTasks.map(task => <TaskCard key={task.id} task={task} onToggle={toggleTask} onDelete={deleteTask} />) : <div className="empty-state"><div className="empty-icon"><Search size={20} /></div><strong>No tasks found</strong><p>Try a different search or create a new task.</p><button className="button-primary" onClick={() => setShowForm(true)}><Plus size={15} /> Create task</button></div>}</div>
-            <div className="list-footer"><span>Showing {visibleTasks.length} of {tasks.length} tasks</span><span><span className="footer-dot" /> All changes saved</span></div>
-          </section>
-          <footer className="page-footer"><span>© 2026 PulseWorks AI</span><span><Sparkles size={13} /> Built for teams that move work forward.</span></footer>
+
+        <div className="page-content" key={activePage}>
+          {activePage === 'tasks' && (
+            <TasksPage
+              tasks={tasks}
+              filter={filter}
+              onFilterChange={setFilter}
+              search={search}
+              onSearchChange={setSearch}
+              onOpenForm={() => setShowForm(true)}
+              onToggleTask={toggleTask}
+              onDeleteTask={deleteTask}
+              displayName={settings.displayName}
+              compactView={settings.compactView}
+            />
+          )}
+
+          {activePage === 'analytics' && (
+            <AnalyticsPage tasks={tasks} onNavigate={navigate} />
+          )}
+
+          {activePage === 'settings' && (
+            <SettingsPage settings={settings} onSaveSettings={saveSettings} />
+          )}
+
+          <footer className="page-footer">
+            <span>© 2026 PulseWorks AI</span>
+            <span>
+              <Sparkles size={13} /> Built for teams that move work forward.
+            </span>
+          </footer>
         </div>
       </main>
+
       {showForm && <TaskForm onClose={() => setShowForm(false)} onCreate={createTask} />}
-      {toast && <div className="toast"><CheckCircle2 size={17} />{toast}<button onClick={() => setToast('')}><X size={14} /></button></div>}
+
+      {toast && (
+        <div className="toast" role="status">
+          <CheckCircle2 size={17} />
+          {toast}
+          <button type="button" onClick={() => setToast('')} aria-label="Dismiss notification">
+            <X size={14} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }
