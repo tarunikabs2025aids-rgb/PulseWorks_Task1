@@ -1,8 +1,11 @@
 
+
 import express from "express";
 import mongoose from "mongoose";
 import Task from "../models/Task.js";
 import { sanitizeInput } from "../middleware/sanitize.js";
+import upload from "../middleware/upload.js";
+import uploadToCloudinary from "../utils/cloudinaryUpload.js";
 
 const router = express.Router();
 
@@ -151,5 +154,54 @@ router.delete("/:id", async (req, res, next) => {
     next(error);
   }
 });
+
+// UPLOAD TASK ATTACHMENT
+router.post(
+  "/:id/attachment",
+  upload.single("attachment"),
+  async (req, res, next) => {
+    try {
+      if (!mongoose.isValidObjectId(req.params.id)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid task ID"
+        });
+      }
+
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          message: "Please select an image to upload"
+        });
+      }
+
+      const task = await Task.findById(req.params.id);
+
+      if (!task) {
+        return res.status(404).json({
+          success: false,
+          message: "Task not found"
+        });
+      }
+
+      const uploadedFile = await uploadToCloudinary(req.file.buffer);
+
+      task.attachment = {
+        url: uploadedFile.url,
+        publicId: uploadedFile.publicId
+      };
+
+      await task.save();
+
+      res.status(200).json({
+        success: true,
+        message: "Task attachment uploaded successfully",
+        attachment: task.attachment
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 export default router;
