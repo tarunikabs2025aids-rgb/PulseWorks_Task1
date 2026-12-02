@@ -2,11 +2,13 @@
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
+import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
 
 import connectDB from "./config/db.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
+import authRoutes from "./routes/authRoutes.js";
 import {
   notFound,
   errorHandler
@@ -31,6 +33,7 @@ app.use(
 
 // BODY PARSER
 app.use(express.json({ limit: "10kb" }));
+app.use(cookieParser());
 
 // HEALTH CHECK
 app.get("/", (req, res) => {
@@ -43,6 +46,7 @@ app.get("/", (req, res) => {
 // API ROUTES
 app.use("/api/tasks", taskRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/auth", authRoutes);
 
 // GLOBAL ERROR HANDLING
 app.use(notFound);
