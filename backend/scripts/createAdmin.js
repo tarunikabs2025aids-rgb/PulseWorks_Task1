@@ -1,9 +1,10 @@
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import dotenv from "dotenv";
+import { fileURLToPath } from "node:url";
 import User from "../models/User.js";
 
-dotenv.config();
+dotenv.config({ path: fileURLToPath(new URL("../.env", import.meta.url)) });
 
 const createAdmin = async () => {
   try {
@@ -35,7 +36,6 @@ const createAdmin = async () => {
     });
 
     console.log("Admin account created successfully");
-
   } catch (error) {
     console.error("Admin creation failed:", error.message);
     process.exitCode = 1;

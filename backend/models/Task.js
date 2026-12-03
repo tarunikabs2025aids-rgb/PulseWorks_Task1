@@ -1,4 +1,5 @@
 
+
 import mongoose from "mongoose";
 
 const taskSchema = new mongoose.Schema(
@@ -42,6 +43,30 @@ const taskSchema = new mongoose.Schema(
       trim: true,
       lowercase: true,
       match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+    },
+    createdBy: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: "User",
+  required: true
+},
+
+    // Task Attachment
+    attachment: {
+      url: {
+        type: String,
+        default: null,
+        validate: {
+          validator: function (value) {
+            return value === null || value.startsWith("https://");
+          },
+          message: "Attachment URL must use HTTPS"
+        }
+      },
+
+      publicId: {
+        type: String,
+        default: null
+      }
     }
   },
   {

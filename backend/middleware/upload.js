@@ -1,7 +1,10 @@
-﻿import multer from "multer";
 
+import multer from "multer";
+
+// Store uploaded image temporarily in memory
 const storage = multer.memoryStorage();
 
+// Allow only image files
 const fileFilter = (req, file, cb) => {
   const allowedTypes = [
     "image/jpeg",
@@ -17,8 +20,8 @@ const fileFilter = (req, file, cb) => {
 };
 
 const upload = multer({
-  storage,
-  fileFilter,
+  storage: storage,
+  fileFilter: fileFilter,
   limits: {
     fileSize: 5 * 1024 * 1024
   }

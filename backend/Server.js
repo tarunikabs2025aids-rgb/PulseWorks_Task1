@@ -1,14 +1,16 @@
 
+
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
-import cookieParser from "cookie-parser";
 import dotenv from "dotenv";
+import cookieParser from "cookie-parser";
 
 import connectDB from "./config/db.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
+
 import {
   notFound,
   errorHandler
@@ -18,6 +20,10 @@ dotenv.config();
 
 const app = express();
 
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  throw new Error("JWT_SECRET is required and must contain at least 32 characters");
+}
+
 // SECURITY HEADERS
 app.use(helmet());
 
@@ -25,7 +31,7 @@ app.use(helmet());
 app.use(
   cors({
     origin: process.env.CLIENT_URL || "http://localhost:5173",
-    methods: ["GET", "POST", "PATCH", "DELETE"],
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type"],
     credentials: true
   })
@@ -33,6 +39,8 @@ app.use(
 
 // BODY PARSER
 app.use(express.json({ limit: "10kb" }));
+
+// COOKIE PARSER
 app.use(cookieParser());
 
 // HEALTH CHECK

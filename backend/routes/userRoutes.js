@@ -1,36 +1,21 @@
 
+
 import express from "express";
 import mongoose from "mongoose";
 import User from "../models/User.js";
-import { sanitizeInput } from "../middleware/sanitize.js";
+import { protect, authorize } from "../middleware/auth.js";
 
 const router = express.Router();
 
-const userFields = ["name", "email", "role"];
-
-// CREATE USER
-router.post(
-  "/",
-  sanitizeInput(userFields),
-  async (req, res, next) => {
-    try {
-      const user = await User.create(req.body);
-
-      res.status(201).json({
-        success: true,
-        message: "User created successfully",
-        data: user
-      });
-    } catch (error) {
-      next(error);
-    }
-  }
-);
+// ALL USER ROUTES REQUIRE ADMIN LOGIN
+router.use(protect, authorize("Admin"));
 
 // GET ALL USERS
 router.get("/", async (req, res, next) => {
   try {
-    const users = await User.find().sort({ createdAt: -1 });
+    const users = await User.find()
+      .select("-password")
+      .sort({ createdAt: -1 });
 
     res.status(200).json({
       success: true,
@@ -52,7 +37,7 @@ router.get("/:id", async (req, res, next) => {
       });
     }
 
-    const user = await User.findById(req.params.id);
+    const user = await User.findById(req.params.id).select("-password");
 
     if (!user) {
       return res.status(404).json({
@@ -71,51 +56,53 @@ router.get("/:id", async (req, res, next) => {
 });
 
 // UPDATE USER
-router.patch(
-  "/:id",
-  sanitizeInput(userFields),
-  async (req, res, next) => {
-    try {
-      if (!mongoose.isValidObjectId(req.params.id)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid user ID"
-        });
-      }
-
-      if (Object.keys(req.body).length === 0) {
-        return res.status(400).json({
-          success: false,
-          message: "No valid update fields provided"
-        });
-      }
-
-      const user = await User.findByIdAndUpdate(
-        req.params.id,
-        { $set: req.body },
-        {
-          new: true,
-          runValidators: true
-        }
-      );
-
-      if (!user) {
-        return res.status(404).json({
-          success: false,
-          message: "User not found"
-        });
-      }
-
-      res.status(200).json({
-        success: true,
-        message: "User updated successfully",
-        data: user
+router.patch("/:id", async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid user ID"
       });
-    } catch (error) {
-      next(error);
     }
+
+    const allowedFields = ["name", "email"];
+    const updates = {};
+
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updates[field] = req.body[field];
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid update fields provided"
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.params.id,
+      { $set: updates },
+      { new: true, runValidators: true }
+    ).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found"
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "User updated successfully",
+      data: user
+    });
+  } catch (error) {
+    next(error);
   }
-);
+});
 
 // DELETE USER
 router.delete("/:id", async (req, res, next) => {
@@ -124,6 +111,13 @@ router.delete("/:id", async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: "Invalid user ID"
+      });
+    }
+
+    if (req.params.id === req.user._id.toString()) {
+      return res.status(400).json({
+        success: false,
+        message: "Admin cannot delete their own account"
       });
     }
 
