@@ -1,6 +1,4 @@
-
-
-import mongoose from "mongoose";
+﻿import mongoose from "mongoose";
 
 const taskSchema = new mongoose.Schema(
   {
@@ -44,13 +42,19 @@ const taskSchema = new mongoose.Schema(
       lowercase: true,
       match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     },
-    createdBy: {
-  type: mongoose.Schema.Types.ObjectId,
-  ref: "User",
-  required: true
-},
 
-    // Task Attachment
+    workspace: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true
+    },
+
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true
+    },
+
     attachment: {
       url: {
         type: String,
@@ -74,6 +78,8 @@ const taskSchema = new mongoose.Schema(
     strict: "throw"
   }
 );
+
+taskSchema.index({ workspace: 1, createdAt: -1 });
 
 const Task = mongoose.model("Task", taskSchema);
 

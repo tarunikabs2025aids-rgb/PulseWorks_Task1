@@ -8,15 +8,18 @@ import {
   Sparkles,
   X,
 } from 'lucide-react'
+import socket from './services/socket'
 import Sidebar from './components/Sidebar'
 import TaskForm from './components/TaskForm'
-import { initialTasks } from './data/initialTasks'
 import AnalyticsPage from './pages/AnalyticsPage'
 import SettingsPage from './pages/SettingsPage'
 import TasksPage from './pages/TasksPage'
 import { DEFAULT_SETTINGS, settingsSchema } from './validation/settingsSchema'
+import AuthPage from './pages/AuthPage'
+import { getCurrentUser, logoutUser } from './services/auth'
+import { getTasks, createTask as createTaskApi, updateTask, deleteTask as deleteTaskApi } from './services/task'
+import { getActivities } from './services/activity'
 
-const TASKS_STORAGE_KEY = 'pulseworks-tasks'
 const SETTINGS_STORAGE_KEY = 'pulseworks-settings'
 const VALID_PAGES = ['tasks', 'analytics', 'settings']
 
@@ -29,17 +32,6 @@ const PAGE_LABELS = {
 const getInitialPage = () => {
   const hash = window.location.hash.replace('#', '').toLowerCase()
   return VALID_PAGES.includes(hash) ? hash : 'tasks'
-}
-
-const loadTasks = () => {
-  try {
-    const saved = localStorage.getItem(TASKS_STORAGE_KEY)
-    if (!saved) return initialTasks
-    const parsed = JSON.parse(saved)
-    return Array.isArray(parsed) ? parsed : initialTasks
-  } catch {
-    return initialTasks
-  }
 }
 
 const loadSettings = () => {
@@ -63,13 +55,18 @@ const getInitials = name => {
 
 export default function App() {
   const [activePage, setActivePage] = useState(getInitialPage)
-  const [tasks, setTasks] = useState(loadTasks)
+  const [tasks, setTasks] = useState([])
+  const [activities, setActivities] = useState([])
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [showNotifications, setShowNotifications] = useState(false)
   const [settings, setSettings] = useState(loadSettings)
   const [showForm, setShowForm] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [filter, setFilter] = useState('All tasks')
   const [search, setSearch] = useState('')
   const [toast, setToast] = useState('')
+  const [user, setUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
 
   const searchInputRef = useRef(null)
   const toastTimerRef = useRef(null)
@@ -86,9 +83,102 @@ export default function App() {
     }
   }, [])
 
+  // Connect Socket.io only for authenticated users
   useEffect(() => {
-    localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks))
-  }, [tasks])
+    if (!user) return
+
+    socket.connect()
+
+    const handleConnect = () => {
+      console.log('PulseWorks Socket connected:', socket.id)
+    }
+
+    const handleConnectError = error => {
+      console.error('Socket connection failed:', error.message)
+    }
+
+    const handleNewActivity = activity => {
+      setUnreadCount(current => current + 1)
+      setActivities(current => {
+        if (current.some(item => item._id === activity._id)) {
+          return current
+        }
+
+        return [activity, ...current]
+      })
+
+      showToast(activity.description || 'New workspace activity')
+    }
+
+    socket.on('connect', handleConnect)
+    socket.on('connect_error', handleConnectError)
+    socket.on('activity:new', handleNewActivity)
+
+    return () => {
+      socket.off('connect', handleConnect)
+      socket.off('connect_error', handleConnectError)
+      socket.off('activity:new', handleNewActivity)
+      socket.disconnect()
+    }
+  }, [user, showToast])
+    // Check existing authentication
+  useEffect(() => {
+    const checkAuthentication = async () => {
+      try {
+        const result = await getCurrentUser()
+        setUser(result.data)
+
+        setSettings(current => ({
+          ...current,
+          displayName: result.data.name,
+          email: result.data.email,
+        }))
+      } catch {
+        setUser(null)
+      } finally {
+        setAuthLoading(false)
+      }
+    }
+
+    checkAuthentication()
+  }, [])
+  // Fetch workspace activity history after login
+  useEffect(() => {
+    if (!user) return
+
+    const loadActivities = async () => {
+      try {
+        const result = await getActivities()
+        setActivities(result)
+      } catch (error) {
+        showToast(error.message || 'Failed to load activities')
+      }
+    }
+
+    loadActivities()
+  }, [user, showToast])
+  // Fetch workspace tasks from backend after login
+  useEffect(() => {
+    if (!user) return
+
+    const loadBackendTasks = async () => {
+      try {
+        const result = await getTasks()
+        const formattedTasks = result.map(task => ({
+          ...task,
+          id: task._id,
+          initials: (task.assignee || 'PW').split('@')[0].slice(0, 2).toUpperCase(),
+          color: 'violet'
+        }))
+        setTasks(formattedTasks)
+      } catch (error) {
+        showToast(error.message || 'Failed to load tasks')
+      }
+    }
+
+    loadBackendTasks()
+  }, [user, showToast])
+
 
   useEffect(() => {
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
@@ -117,6 +207,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
+  // Logout current user
+  const handleLogout = async () => {
+    try {
+      await logoutUser()
+      socket.disconnect()
+      setUser(null)
+      setShowForm(false)
+      showToast('Logged out successfully')
+    } catch (error) {
+      showToast(error.message || 'Logout failed')
+    }
+  }
   const navigate = useCallback(page => {
     if (!VALID_PAGES.includes(page)) return
     setActivePage(page)
@@ -125,31 +227,58 @@ export default function App() {
     }
   }, [])
 
-  const createTask = data => {
-    const initials = data.assignee
-      .split('@')[0]
-      .split(/[._-]/)
-      .filter(Boolean)
-      .map(s => s[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase()
-    setTasks(current => [{ ...data, id: Date.now(), initials: initials || 'PW', color: 'violet' }, ...current])
-    setShowForm(false)
-    showToast('Task created successfully')
-  }
+  const createTask = async data => {
+    try {
+      const task = await createTaskApi(data)
 
-  const toggleTask = id => {
-    setTasks(current =>
-      current.map(t => (t.id === id ? { ...t, status: t.status === 'Done' ? 'To do' : 'Done' } : t))
-    )
-  }
+      const formattedTask = {
+        ...task,
+        id: task._id,
+        initials: (task.assignee || 'PW').split('@')[0].slice(0, 2).toUpperCase(),
+        color: 'violet'
+      }
 
-  const deleteTask = id => {
-    setTasks(current => current.filter(t => t.id !== id))
-    showToast('Task removed')
+      setTasks(current => [formattedTask, ...current])
+      setShowForm(false)
+      showToast('Task created successfully')
+    } catch (error) {
+      showToast(error.message || 'Failed to create task')
+    }
   }
+  const toggleTask = async id => {
+    const currentTask = tasks.find(task => task.id === id)
+    if (!currentTask) return
 
+    const nextStatus = currentTask.status === 'Done' ? 'To do' : 'Done'
+
+    try {
+      const updatedTask = await updateTask(id, {
+        status: nextStatus
+      })
+
+      setTasks(current =>
+        current.map(task =>
+          task.id === id
+            ? { ...task, ...updatedTask, id: updatedTask._id }
+            : task
+        )
+      )
+
+      showToast('Task status updated successfully')
+    } catch (error) {
+      showToast(error.message || 'Failed to update task')
+    }
+  }
+  const deleteTask = async id => {
+    try {
+      await deleteTaskApi(id)
+
+      setTasks(current => current.filter(task => task.id !== id))
+      showToast('Task removed successfully')
+    } catch (error) {
+      showToast(error.message || 'Failed to delete task')
+    }
+  }
   const saveSettings = nextSettings => {
     setSettings(nextSettings)
     showToast('Settings saved successfully')
@@ -164,6 +293,33 @@ export default function App() {
     }
   }
 
+  // Show loading while checking authentication
+  if (authLoading) {
+    return (
+      <div className="auth-page">
+        <div className="auth-card">
+          <h2>Loading PulseWorks...</h2>
+          <p>Checking your authentication</p>
+        </div>
+      </div>
+    )
+  }
+
+  // Show login page when user is not authenticated
+  if (!user) {
+    return (
+      <AuthPage
+        onLogin={nextUser => {
+          setUser(nextUser)
+          setSettings(current => ({
+            ...current,
+            displayName: nextUser.name,
+            email: nextUser.email,
+          }))
+        }}
+      />
+    )
+  }
   return (
     <div className={`app-shell ${settings.theme === 'dark' ? 'theme-dark' : ''}`}>
       <Sidebar
@@ -209,21 +365,58 @@ export default function App() {
               />
               <kbd>⌘ K</kbd>
             </div>
-            <button
-              type="button"
-              className="icon-button notification-button"
-              aria-label="Notification preferences"
-              onClick={() =>
-                showToast(
-                  settings.emailNotifications
-                    ? 'Email notification preference is enabled'
-                    : 'Email notification preference is disabled'
-                )
-              }
-            >
-              <Bell size={18} />
-              {settings.emailNotifications && <i />}
-            </button>
+            <div className="notification-wrapper">
+              <button
+                type="button"
+                className="icon-button notification-button"
+                aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ''}`}
+                aria-expanded={showNotifications}
+                onClick={() => {
+                  setShowNotifications(current => !current)
+                  setUnreadCount(0)
+                }}
+              >
+                <Bell size={18} />
+                {unreadCount > 0 && (
+                  <span className="notification-count">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {showNotifications && (
+                <div className="notification-panel">
+                  <div className="notification-panel-header">
+                    <strong>Notifications</strong>
+                    <button
+                      type="button"
+                      onClick={() => setShowNotifications(false)}
+                      aria-label="Close notifications"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  {activities.length === 0 ? (
+                    <p className="notification-empty">No workspace activity yet.</p>
+                  ) : (
+                    <div className="notification-list">
+                      {activities.slice(0, 8).map(activity => (
+                        <div className="notification-item" key={activity._id}>
+                          <strong>{activity.user?.name || 'Workspace member'}</strong>
+                          <p>{activity.description}</p>
+                          <small>
+                            {activity.createdAt
+                              ? new Date(activity.createdAt).toLocaleString()
+                              : ''}
+                          </small>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="top-divider" />
             <button
               type="button"
@@ -288,3 +481,27 @@ export default function App() {
     </div>
   )
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
