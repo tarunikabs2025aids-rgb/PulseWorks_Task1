@@ -1,23 +1,28 @@
-
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 
+const extractSocketToken = (socket) => {
+  const authToken = socket.handshake.auth?.token;
+  if (typeof authToken === "string" && authToken.trim()) {
+    return authToken.trim();
+  }
+
+  const cookieHeader = socket.handshake.headers.cookie;
+  if (!cookieHeader) return "";
+
+  const cookies = Object.fromEntries(
+    cookieHeader.split(";").map((cookie) => {
+      const [name, ...value] = cookie.trim().split("=");
+      return [name, decodeURIComponent(value.join("="))];
+    })
+  );
+
+  return cookies.token || "";
+};
+
 const socketAuth = async (socket, next) => {
   try {
-    const cookieHeader = socket.handshake.headers.cookie;
-
-    if (!cookieHeader) {
-      return next(new Error("Authentication required"));
-    }
-
-    const cookies = Object.fromEntries(
-      cookieHeader.split(";").map((cookie) => {
-        const [name, ...value] = cookie.trim().split("=");
-        return [name, decodeURIComponent(value.join("="))];
-      })
-    );
-
-    const token = cookies.token;
+    const token = extractSocketToken(socket);
 
     if (!token) {
       return next(new Error("Authentication token missing"));

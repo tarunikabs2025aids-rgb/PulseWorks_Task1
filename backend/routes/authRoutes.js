@@ -35,7 +35,7 @@ router.post("/login", async (req, res, next) => {
     if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be configured with at least 32 characters");
     const token = jwt.sign({ id: user._id.toString() }, process.env.JWT_SECRET, { expiresIn: "1d" });
     res.cookie("token", token, cookieOptions);
-    return res.status(200).json({ success: true, message: "Login successful", data: publicUser(user) });
+    return res.status(200).json({ success: true, message: "Login successful", token, data: publicUser(user) });
   } catch (error) { return next(error); }
 });
 

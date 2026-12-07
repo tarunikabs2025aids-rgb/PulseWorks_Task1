@@ -3,6 +3,7 @@ import {
   Bell,
   CheckCircle2,
   ChevronDown,
+  LogOut,
   Menu,
   Search,
   Sparkles,
@@ -12,6 +13,7 @@ import socket from './services/socket'
 import Sidebar from './components/Sidebar'
 import TaskForm from './components/TaskForm'
 import AnalyticsPage from './pages/AnalyticsPage'
+import ChatPage from './pages/ChatPage'
 import SettingsPage from './pages/SettingsPage'
 import TasksPage from './pages/TasksPage'
 import { DEFAULT_SETTINGS, settingsSchema } from './validation/settingsSchema'
@@ -21,10 +23,11 @@ import { getTasks, createTask as createTaskApi, updateTask, deleteTask as delete
 import { getActivities } from './services/activity'
 
 const SETTINGS_STORAGE_KEY = 'pulseworks-settings'
-const VALID_PAGES = ['tasks', 'analytics', 'settings']
+const VALID_PAGES = ['tasks', 'chat', 'analytics', 'settings']
 
 const PAGE_LABELS = {
   tasks: 'Tasks',
+  chat: '1-to-1 Chat',
   analytics: 'Analytics',
   settings: 'Settings',
 }
@@ -121,7 +124,8 @@ export default function App() {
       socket.disconnect()
     }
   }, [user, showToast])
-    // Check existing authentication
+
+  // Check existing per-tab authentication
   useEffect(() => {
     const checkAuthentication = async () => {
       try {
@@ -142,6 +146,7 @@ export default function App() {
 
     checkAuthentication()
   }, [])
+
   // Fetch workspace activity history after login
   useEffect(() => {
     if (!user) return
@@ -157,6 +162,7 @@ export default function App() {
 
     loadActivities()
   }, [user, showToast])
+
   // Fetch workspace tasks from backend after login
   useEffect(() => {
     if (!user) return
@@ -178,7 +184,6 @@ export default function App() {
 
     loadBackendTasks()
   }, [user, showToast])
-
 
   useEffect(() => {
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings))
@@ -207,18 +212,23 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [])
 
-  // Logout current user
+  // Logout current tab user
   const handleLogout = async () => {
     try {
       await logoutUser()
       socket.disconnect()
       setUser(null)
+      setTasks([])
+      setActivities([])
       setShowForm(false)
-      showToast('Logged out successfully')
+      showToast('Logged out from this tab')
     } catch (error) {
-      showToast(error.message || 'Logout failed')
+      socket.disconnect()
+      setUser(null)
+      showToast(error.message || 'Logged out from this tab')
     }
   }
+
   const navigate = useCallback(page => {
     if (!VALID_PAGES.includes(page)) return
     setActivePage(page)
@@ -245,6 +255,7 @@ export default function App() {
       showToast(error.message || 'Failed to create task')
     }
   }
+
   const toggleTask = async id => {
     const currentTask = tasks.find(task => task.id === id)
     if (!currentTask) return
@@ -269,6 +280,7 @@ export default function App() {
       showToast(error.message || 'Failed to update task')
     }
   }
+
   const deleteTask = async id => {
     try {
       await deleteTaskApi(id)
@@ -279,18 +291,45 @@ export default function App() {
       showToast(error.message || 'Failed to delete task')
     }
   }
+
   const saveSettings = nextSettings => {
     setSettings(nextSettings)
     showToast('Settings saved successfully')
   }
 
-  const profileInitials = useMemo(() => getInitials(settings.displayName), [settings.displayName])
+  const activeName = user?.name || settings.displayName
+  const activeEmail = user?.email || settings.email
+  const profileInitials = useMemo(() => getInitials(activeName), [activeName])
 
   const handleTopSearchChange = value => {
     setSearch(value)
     if (activePage !== 'tasks' && value.trim().length > 0) {
       navigate('tasks')
     }
+  }
+
+  // Allow direct access to 1-to-1 Chat via #chat without login
+  if (!user && activePage === 'chat') {
+    return (
+      <>
+        <ChatPage
+          standalone
+          currentUser={null}
+          settings={settings}
+          onOpenAuth={() => navigate('tasks')}
+          onShowToast={showToast}
+        />
+        {toast && (
+          <div className="toast" role="status">
+            <CheckCircle2 size={17} />
+            {toast}
+            <button type="button" onClick={() => setToast('')} aria-label="Dismiss notification">
+              <X size={14} />
+            </button>
+          </div>
+        )}
+      </>
+    )
   }
 
   // Show loading while checking authentication
@@ -317,9 +356,11 @@ export default function App() {
             email: nextUser.email,
           }))
         }}
+        onOpenChat={() => navigate('chat')}
       />
     )
   }
+
   return (
     <div className={`app-shell ${settings.theme === 'dark' ? 'theme-dark' : ''}`}>
       <Sidebar
@@ -328,7 +369,7 @@ export default function App() {
         activePage={activePage}
         onNavigate={navigate}
         taskCount={tasks.length}
-        onShowHelp={() => showToast('PulseWorks AI Workspace · Tasks, Analytics & Settings')}
+        onShowHelp={() => showToast('PulseWorks AI Workspace · Tasks, Chat, Analytics & Settings')}
       />
       {sidebarOpen && (
         <button
@@ -426,10 +467,19 @@ export default function App() {
             >
               <span className="avatar avatar-profile">{profileInitials}</span>
               <span className="profile-copy">
-                <strong>{settings.displayName}</strong>
-                <small>{settings.email}</small>
+                <strong>{activeName}</strong>
+                <small>{activeEmail}</small>
               </span>
               <ChevronDown size={15} />
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={handleLogout}
+              title="Logout / switch email on this tab"
+              aria-label="Logout"
+            >
+              <LogOut size={17} />
             </button>
           </div>
         </header>
@@ -445,8 +495,16 @@ export default function App() {
               onOpenForm={() => setShowForm(true)}
               onToggleTask={toggleTask}
               onDeleteTask={deleteTask}
-              displayName={settings.displayName}
+              displayName={activeName}
               compactView={settings.compactView}
+            />
+          )}
+
+          {activePage === 'chat' && (
+            <ChatPage
+              currentUser={user}
+              settings={settings}
+              onShowToast={showToast}
             />
           )}
 
@@ -481,27 +539,3 @@ export default function App() {
     </div>
   )
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

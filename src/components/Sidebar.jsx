@@ -3,12 +3,14 @@ import {
   CheckSquare,
   ChevronLeft,
   HelpCircle,
+  MessageSquare,
   Settings,
   Zap,
 } from 'lucide-react'
 
 const navItems = [
   { id: 'tasks', label: 'Tasks', icon: CheckSquare, showCount: true },
+  { id: 'chat', label: '1-to-1 Chat', icon: MessageSquare },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]

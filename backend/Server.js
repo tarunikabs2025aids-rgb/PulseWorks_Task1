@@ -1,6 +1,3 @@
-
-
-
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -16,7 +13,9 @@ import authRoutes from "./routes/authRoutes.js";
 import aiRoutes from "./routes/aiRoutes.js";
 import workspaceRoutes from "./routes/workspaceRoutes.js";
 import activityRoutes from "./routes/activityRoutes.js";
+import chatRoutes from "./routes/chatRoutes.js";
 import socketAuth from "./middleware/socketAuth.js";
+import { registerChatNamespace } from "./socket/chatHandler.js";
 import Workspace from "./models/Workspace.js";
 
 import {
@@ -34,10 +33,26 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
 }
 
 const CLIENT_URL = process.env.CLIENT_URL || "http://localhost:5173";
+const EXTRA_ORIGINS = (process.env.CLIENT_URLS || "")
+  .split(",")
+  .map((item) => item.trim())
+  .filter(Boolean);
+
+const ALLOWED_ORIGINS = new Set([CLIENT_URL, ...EXTRA_ORIGINS]);
+const DEV_LOCALHOST_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
+const corsOriginValidator = (origin, callback) => {
+  if (!origin) return callback(null, true);
+  if (ALLOWED_ORIGINS.has(origin)) return callback(null, true);
+  if (process.env.NODE_ENV !== "production" && DEV_LOCALHOST_ORIGIN.test(origin)) {
+    return callback(null, true);
+  }
+  return callback(new Error("CORS origin not allowed"));
+};
 
 const io = new Server(httpServer, {
   cors: {
-    origin: CLIENT_URL,
+    origin: corsOriginValidator,
     methods: ["GET", "POST"],
     credentials: true
   }
@@ -49,9 +64,9 @@ app.use(helmet());
 
 app.use(
   cors({
-    origin: CLIENT_URL,
+    origin: corsOriginValidator,
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type"],
+    allowedHeaders: ["Content-Type", "Authorization"],
     credentials: true
   })
 );
@@ -72,9 +87,12 @@ app.use("/api/auth", authRoutes);
 app.use("/api/ai", aiRoutes);
 app.use("/api/workspaces", workspaceRoutes);
 app.use("/api/activities", activityRoutes);
+app.use("/api/chat", chatRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
+
+registerChatNamespace(io, app);
 
 io.use(socketAuth);
 
@@ -109,11 +127,22 @@ io.on("connection", async (socket) => {
   }
 });
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5001;
 
 const startServer = async () => {
   try {
     await connectDB();
+
+    httpServer.on("error", (error) => {
+      if (error.code === "EADDRINUSE") {
+        console.error(
+          `Port ${PORT} is already in use. Stop the existing process on port ${PORT} or change PORT in backend/.env.`
+        );
+      } else {
+        console.error("HTTP server error:", error.message);
+      }
+      process.exit(1);
+    });
 
     httpServer.listen(PORT, () => {
       console.log(`PulseWorks API running on http://localhost:${PORT}`);
@@ -126,8 +155,3 @@ const startServer = async () => {
 };
 
 startServer();
-
-
-
-
-

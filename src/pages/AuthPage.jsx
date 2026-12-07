@@ -1,10 +1,8 @@
-
-
 import { useState } from 'react'
 import { loginUser, registerUser } from '../services/auth'
-import { ShieldCheck, Mail, Lock, User, LoaderCircle } from 'lucide-react'
+import { ShieldCheck, Mail, Lock, User, LoaderCircle, MessageSquare } from 'lucide-react'
 
-export default function AuthPage({ onLogin }) {
+export default function AuthPage({ onLogin, onOpenChat }) {
   const [isRegister, setIsRegister] = useState(false)
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -140,6 +138,20 @@ export default function AuthPage({ onLogin }) {
             {isRegister ? 'Sign In' : 'Register'}
           </button>
         </p>
+
+        {onOpenChat && (
+          <div className="auth-chat-divider">
+            <span>or chat without logging in</span>
+            <button
+              type="button"
+              className="auth-chat-button"
+              onClick={onOpenChat}
+            >
+              <MessageSquare size={17} />
+              Open 1-to-1 Live Chat (Auto User ID)
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )
