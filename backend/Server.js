@@ -23,7 +23,9 @@ import {
   errorHandler
 } from "./middleware/errorMiddleware.js";
 
-dotenv.config();
+if (process.env.NODE_ENV !== "test") {
+  dotenv.config();
+}
 
 const app = express();
 const httpServer = createServer(app);
@@ -154,4 +156,9 @@ const startServer = async () => {
   }
 };
 
-startServer();
+if (process.env.NODE_ENV !== "test") {
+  startServer();
+}
+
+export { app, httpServer, io, startServer };
+export default app;
