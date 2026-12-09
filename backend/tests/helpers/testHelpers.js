@@ -1,6 +1,6 @@
 import request from "supertest";
 import bcrypt from "bcryptjs";
-import app from "../../Server.js";
+import app from "../../server.js";
 import User from "../../models/User.js";
 import Workspace from "../../models/Workspace.js";
 

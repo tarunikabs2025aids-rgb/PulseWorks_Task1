@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import mongoose from "mongoose";
 import request from "supertest";
-import app from "../Server.js";
+import app from "../server.js";
 import cloudinary from "../config/cloudinary.js";
 import Activity from "../models/Activity.js";
 import Task from "../models/Task.js";

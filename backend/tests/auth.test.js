@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import request from "supertest";
-import app from "../Server.js";
+import app from "../server.js";
 import User from "../models/User.js";
 
 describe("Authentication API (/api/auth)", () => {
