@@ -22,6 +22,14 @@ export const errorHandler = (err, req, res, next) => {
     message = "Invalid ID format";
   }
 
+  if (err.name === "MulterError") {
+    statusCode = 400;
+    message =
+      err.code === "LIMIT_FILE_SIZE"
+        ? "File size exceeds the allowed limit"
+        : err.message;
+  }
+
   if (err.code === 11000) {
     statusCode = 409;
     message = "Email already exists";

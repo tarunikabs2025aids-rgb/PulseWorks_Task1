@@ -21,6 +21,8 @@ import AuthPage from './pages/AuthPage'
 import { getCurrentUser, logoutUser } from './services/auth'
 import { getTasks, createTask as createTaskApi, updateTask, deleteTask as deleteTaskApi } from './services/task'
 import { getActivities } from './services/activity'
+import { getWorkspaceDocuments } from './services/document'
+import { getOrCreateWorkspace } from './services/workspace'
 
 const SETTINGS_STORAGE_KEY = 'pulseworks-settings'
 const VALID_PAGES = ['tasks', 'chat', 'analytics', 'settings']
@@ -58,7 +60,9 @@ const getInitials = name => {
 
 export default function App() {
   const [activePage, setActivePage] = useState(getInitialPage)
+  const [workspace, setWorkspace] = useState(null)
   const [tasks, setTasks] = useState([])
+  const [documents, setDocuments] = useState([])
   const [activities, setActivities] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [showNotifications, setShowNotifications] = useState(false)
@@ -147,42 +151,61 @@ export default function App() {
     checkAuthentication()
   }, [])
 
-  // Fetch workspace activity history after login
+  // Ensure workspace exists, then load workspace activities, tasks, and documents
   useEffect(() => {
     if (!user) return
 
-    const loadActivities = async () => {
+    let cancelled = false
+
+    const loadWorkspaceData = async () => {
       try {
-        const result = await getActivities()
-        setActivities(result)
+        const activeWorkspace = await getOrCreateWorkspace()
+        if (cancelled) return
+        setWorkspace(activeWorkspace)
+
+        const [activitiesResult, tasksResult, docsResult] = await Promise.allSettled([
+          getActivities(),
+          getTasks(),
+          getWorkspaceDocuments(),
+        ])
+
+        if (cancelled) return
+
+        if (activitiesResult.status === 'fulfilled') {
+          setActivities(activitiesResult.value)
+        } else {
+          showToast(activitiesResult.reason?.message || 'Failed to load activities')
+        }
+
+        if (tasksResult.status === 'fulfilled') {
+          const formattedTasks = tasksResult.value.map(task => ({
+            ...task,
+            id: task._id,
+            initials: (task.assignee || 'PW').split('@')[0].slice(0, 2).toUpperCase(),
+            color: 'violet',
+          }))
+          setTasks(formattedTasks)
+        } else {
+          showToast(tasksResult.reason?.message || 'Failed to load tasks')
+        }
+
+        if (docsResult.status === 'fulfilled') {
+          setDocuments(docsResult.value)
+        } else {
+          showToast(docsResult.reason?.message || 'Failed to load documents')
+        }
       } catch (error) {
-        showToast(error.message || 'Failed to load activities')
+        if (!cancelled) {
+          showToast(error.message || 'Failed to load workspace')
+        }
       }
     }
 
-    loadActivities()
-  }, [user, showToast])
+    loadWorkspaceData()
 
-  // Fetch workspace tasks from backend after login
-  useEffect(() => {
-    if (!user) return
-
-    const loadBackendTasks = async () => {
-      try {
-        const result = await getTasks()
-        const formattedTasks = result.map(task => ({
-          ...task,
-          id: task._id,
-          initials: (task.assignee || 'PW').split('@')[0].slice(0, 2).toUpperCase(),
-          color: 'violet'
-        }))
-        setTasks(formattedTasks)
-      } catch (error) {
-        showToast(error.message || 'Failed to load tasks')
-      }
+    return () => {
+      cancelled = true
     }
-
-    loadBackendTasks()
   }, [user, showToast])
 
   useEffect(() => {
@@ -218,7 +241,9 @@ export default function App() {
       await logoutUser()
       socket.disconnect()
       setUser(null)
+      setWorkspace(null)
       setTasks([])
+      setDocuments([])
       setActivities([])
       setShowForm(false)
       showToast('Logged out from this tab')
@@ -239,6 +264,11 @@ export default function App() {
 
   const createTask = async data => {
     try {
+      if (!workspace) {
+        const activeWorkspace = await getOrCreateWorkspace()
+        setWorkspace(activeWorkspace)
+      }
+
       const task = await createTaskApi(data)
 
       const formattedTask = {
@@ -251,8 +281,10 @@ export default function App() {
       setTasks(current => [formattedTask, ...current])
       setShowForm(false)
       showToast('Task created successfully')
+      return true
     } catch (error) {
       showToast(error.message || 'Failed to create task')
+      return false
     }
   }
 
@@ -286,6 +318,7 @@ export default function App() {
       await deleteTaskApi(id)
 
       setTasks(current => current.filter(task => task.id !== id))
+      setDocuments(current => current.filter(doc => doc.task !== id))
       showToast('Task removed successfully')
     } catch (error) {
       showToast(error.message || 'Failed to delete task')
@@ -488,6 +521,9 @@ export default function App() {
           {activePage === 'tasks' && (
             <TasksPage
               tasks={tasks}
+              documents={documents}
+              onDocumentsChange={setDocuments}
+              onShowToast={showToast}
               filter={filter}
               onFilterChange={setFilter}
               search={search}

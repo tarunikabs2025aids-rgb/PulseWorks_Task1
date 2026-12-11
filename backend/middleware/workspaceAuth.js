@@ -7,7 +7,7 @@ export const requireWorkspace = async (req, res, next) => {
         { owner: req.user._id },
         { "members.user": req.user._id }
       ]
-    });
+    }).sort({ createdAt: 1 });
 
     if (!workspace) {
       return res.status(404).json({

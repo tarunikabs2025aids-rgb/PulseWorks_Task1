@@ -2,14 +2,25 @@ import express from "express";
 import mongoose from "mongoose";
 import Task from "../models/Task.js";
 import Activity from "../models/Activity.js";
+import Document from "../models/Document.js";
 import { sanitizeInput } from "../middleware/Sanitize.js";
-import upload from "../middleware/upload.js";
-import uploadToCloudinary from "../utils/cloudinaryUpload.js";
+import upload, {
+  isDocumentFile,
+  MAX_IMAGE_SIZE_BYTES
+} from "../middleware/upload.js";
+import uploadToCloudinary, {
+  deleteFromCloudinary
+} from "../utils/cloudinaryUpload.js";
 import { protect } from "../middleware/auth.js";
 import {
   requireWorkspace,
   requireWorkspaceAdmin
 } from "../middleware/workspaceAuth.js";
+import {
+  createDocumentRecordFromFile,
+  serializeDocument
+} from "./documentRoutes.js";
+import { removeDocumentVectors } from "../services/documentQAService.js";
 
 const router = express.Router();
 
@@ -209,6 +220,33 @@ router.delete(
         });
       }
 
+      const taskDocuments = await Document.find({
+        task: task._id,
+        workspace: req.workspace._id
+      });
+
+      for (const doc of taskDocuments) {
+        await removeDocumentVectors({
+          documentId: doc._id,
+          workspaceId: req.workspace._id,
+          previousChunkCount: doc.chunkCount || 0
+        });
+        if (doc.cloudinaryPublicId) {
+          try {
+            await deleteFromCloudinary(doc.cloudinaryPublicId, "raw");
+          } catch {
+            // Do not block task deletion if remote asset cleanup fails
+          }
+        }
+      }
+
+      if (taskDocuments.length > 0) {
+        await Document.deleteMany({
+          task: task._id,
+          workspace: req.workspace._id
+        });
+      }
+
       await Task.deleteOne({ _id: task._id });
 
       await createAndBroadcastActivity(req, {
@@ -255,6 +293,37 @@ router.post(
         return res.status(404).json({
           success: false,
           message: "Task not found"
+        });
+      }
+
+      if (isDocumentFile(req.file)) {
+        const doc = await createDocumentRecordFromFile({
+          file: req.file,
+          taskId: task._id,
+          workspaceId: req.workspace._id,
+          userId: req.user._id
+        });
+
+        if (doc.cloudinaryUrl) {
+          task.attachment = {
+            url: doc.cloudinaryUrl,
+            publicId: doc.cloudinaryPublicId
+          };
+          await task.save();
+        }
+
+        return res.status(200).json({
+          success: true,
+          message: "Task document uploaded successfully",
+          attachment: task.attachment,
+          document: serializeDocument(doc)
+        });
+      }
+
+      if (req.file.size > MAX_IMAGE_SIZE_BYTES) {
+        return res.status(400).json({
+          success: false,
+          message: "Image file size cannot exceed 5MB"
         });
       }
 

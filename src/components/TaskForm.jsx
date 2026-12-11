@@ -9,20 +9,29 @@ export default function TaskForm({ onClose, onCreate }) {
   const [values, setValues] = useState(empty)
   const [errors, setErrors] = useState({})
   const [attempted, setAttempted] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const update = (key, value) => {
     setValues(current => ({ ...current, [key]: value }))
     if (errors[key]) setErrors(current => ({ ...current, [key]: undefined }))
   }
-  const submit = event => {
+  const submit = async event => {
     event.preventDefault()
+    if (submitting) return
     setAttempted(true)
     const result = taskSchema.safeParse(values)
     if (!result.success) {
       setErrors(result.error.flatten().fieldErrors)
       return
     }
-    onCreate(result.data)
-    setValues(empty); setErrors({}); setAttempted(false)
+    setSubmitting(true)
+    try {
+      const created = await onCreate(result.data)
+      if (created !== false) {
+        setValues(empty); setErrors({}); setAttempted(false)
+      }
+    } finally {
+      setSubmitting(false)
+    }
   }
   const error = key => errors[key]?.[0]
   return (

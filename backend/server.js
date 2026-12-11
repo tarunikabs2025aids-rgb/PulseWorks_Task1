@@ -14,6 +14,7 @@ import aiRoutes from "./routes/aiRoutes.js";
 import workspaceRoutes from "./routes/workspaceRoutes.js";
 import activityRoutes from "./routes/activityRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
+import documentRoutes from "./routes/documentRoutes.js";
 import socketAuth from "./middleware/socketAuth.js";
 import { registerChatNamespace } from "./socket/chatHandler.js";
 import Workspace from "./models/Workspace.js";
@@ -97,6 +98,7 @@ app.use("/api/ai", aiRoutes);
 app.use("/api/workspaces", workspaceRoutes);
 app.use("/api/activities", activityRoutes);
 app.use("/api/chat", chatRoutes);
+app.use("/api/documents", documentRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

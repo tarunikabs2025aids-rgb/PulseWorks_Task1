@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import request from "supertest";
 import app from "../server.js";
 import User from "../models/User.js";
+import Workspace from "../models/Workspace.js";
 import {
   createAdminAndLogin,
   ensureWorkspaceForAgent,
@@ -32,6 +33,28 @@ describe("Workspaces, Activities & Admin User CRUD API", () => {
       const secondRes = await agent.get("/api/workspaces");
       expect(secondRes.status).toBe(200);
       expect(secondRes.body.data._id).toBe(firstRes.body.data._id);
+    });
+
+    it("does not create duplicate workspaces under concurrent requests", async () => {
+      const { agent, user } = await registerAndLoginUser({
+        name: "Concurrent Owner",
+        email: "concurrent-ws@example.com"
+      });
+
+      const [res1, res2, res3] = await Promise.all([
+        agent.get("/api/workspaces"),
+        agent.get("/api/workspaces"),
+        agent.get("/api/workspaces")
+      ]);
+
+      expect(res1.status).toBe(200);
+      expect(res2.status).toBe(200);
+      expect(res3.status).toBe(200);
+      expect(res2.body.data._id).toBe(res1.body.data._id);
+      expect(res3.body.data._id).toBe(res1.body.data._id);
+
+      const count = await Workspace.countDocuments({ owner: user.id });
+      expect(count).toBe(1);
     });
   });
 

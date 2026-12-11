@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowUpRight,
   CheckCircle2,
@@ -11,6 +11,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import DocumentQuestionPanel from '../components/DocumentQuestionPanel'
 import SystemBanner from '../components/SystemBanner'
 import TaskCard from '../components/TaskCard'
 
@@ -18,6 +19,9 @@ const STATUS_TABS = ['All tasks', 'To do', 'In progress', 'Done']
 
 export default function TasksPage({
   tasks,
+  documents = [],
+  onDocumentsChange,
+  onShowToast,
   filter,
   onFilterChange,
   search,
@@ -28,6 +32,22 @@ export default function TasksPage({
   displayName,
   compactView,
 }) {
+  const [selectedDocTaskId, setSelectedDocTaskId] = useState('')
+
+  const docCountByTask = useMemo(() => {
+    const map = {}
+    for (const doc of documents) {
+      map[doc.task] = (map[doc.task] || 0) + 1
+    }
+    return map
+  }, [documents])
+
+  const handleOpenTaskDocs = (taskId) => {
+    setSelectedDocTaskId(taskId)
+    document
+      .getElementById('document-qa-panel')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
   const firstName = useMemo(() => {
     const trimmed = (displayName || 'Tarunika').trim()
     return trimmed.split(/\s+/)[0] || 'Tarunika'
@@ -214,6 +234,8 @@ export default function TasksPage({
                 task={task}
                 onToggle={onToggleTask}
                 onDelete={onDeleteTask}
+                onOpenDocs={handleOpenTaskDocs}
+                documentCount={docCountByTask[task.id] || 0}
                 compact={compactView}
               />
             ))
@@ -241,6 +263,15 @@ export default function TasksPage({
           </span>
         </div>
       </section>
+
+      <DocumentQuestionPanel
+        tasks={tasks}
+        documents={documents}
+        selectedTaskId={selectedDocTaskId}
+        onSelectTaskId={setSelectedDocTaskId}
+        onDocumentsChange={onDocumentsChange}
+        onShowToast={onShowToast}
+      />
     </>
   )
 }

@@ -1,9 +1,16 @@
-import { CalendarDays, Check, Circle, Trash2 } from 'lucide-react'
+import { CalendarDays, Check, Circle, FileText, Trash2 } from 'lucide-react'
 
 const priorityClass = { High: 'priority-high', Medium: 'priority-medium', Low: 'priority-low' }
 const statusClass = { 'To do': 'status-todo', 'In progress': 'status-progress', Done: 'status-done' }
 
-export default function TaskCard({ task, onToggle, onDelete, compact = false }) {
+export default function TaskCard({
+  task,
+  onToggle,
+  onDelete,
+  onOpenDocs,
+  documentCount = 0,
+  compact = false,
+}) {
   const due = new Date(`${task.dueDate}T00:00:00`)
   const dueLabel = Number.isNaN(due.getTime())
     ? task.dueDate
@@ -26,15 +33,31 @@ export default function TaskCard({ task, onToggle, onDelete, compact = false }) 
       <div className="task-main">
         <div className="task-title-row">
           <h3>{task.title}</h3>
-          <button
-            type="button"
-            className="more-button"
-            title="Delete task"
-            aria-label={`Delete task ${task.title}`}
-            onClick={() => onDelete(task.id)}
-          >
-            <Trash2 size={15} />
-          </button>
+          <div className="task-card-actions">
+            {onOpenDocs && (
+              <button
+                type="button"
+                className="more-button doc-task-btn"
+                title="Upload or ask questions on task documents"
+                aria-label={`Documents for ${task.title}`}
+                onClick={() => onOpenDocs(task.id)}
+              >
+                <FileText size={14} />
+                {documentCount > 0 && (
+                  <span className="doc-count-badge">{documentCount}</span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              className="more-button"
+              title="Delete task"
+              aria-label={`Delete task ${task.title}`}
+              onClick={() => onDelete(task.id)}
+            >
+              <Trash2 size={15} />
+            </button>
+          </div>
         </div>
         {task.description && !compact && <p className="task-description">{task.description}</p>}
         <div className="task-meta">

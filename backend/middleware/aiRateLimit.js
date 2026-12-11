@@ -3,7 +3,7 @@ import rateLimit from "express-rate-limit";
 
 const aiRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  max: Number.parseInt(process.env.AI_RATE_LIMIT_MAX || "10", 10),
 
   standardHeaders: true,
   legacyHeaders: false,
